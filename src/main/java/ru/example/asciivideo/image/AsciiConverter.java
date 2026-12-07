@@ -11,11 +11,33 @@ import java.awt.image.BufferedImage;
 
 /**
  * ASCII core: turns a video frame into characters and renders those characters
- * back into a plain RGB image that the video encoder can consume.
+ * back into an RGB image that the video encoder can consume.
  *
- * <p>All buffers are allocated once in the constructor and reused for every frame.</p>
+ * <p>The rendered image has exactly the resolution of the source video, so the result keeps
+ * the original picture size. All buffers are allocated once in the constructor and reused
+ * for every frame.</p>
  */
 public final class AsciiConverter implements AutoCloseable {
+
+    /** Reference size used to measure the font and scale it to the requested cell width. */
+    private static final int REFERENCE_FONT_SIZE = 100;
+    private static final int MIN_FONT_SIZE = 6;
+    private static final int MAX_FONT_SIZE = 200;
+    /** Characters are drawn at least this bright so coloured glyphs stay readable on black. */
+    private static final float MIN_GLYPH_BRIGHTNESS = 0.90f;
+    /**
+     * Every cell gets a dark tint of its own colour. H.264 stores colour at half resolution,
+     * so the colour of one-pixel glyph strokes alone would be lost; the tinted cell keeps it.
+     * The tint follows the source brightness: black stays black, bright areas show their colour
+     * in the sparse cell background.
+     */
+    private static final float CELL_TINT_RANGE = 0.45f;
+    /**
+     * Saturated cells keep at least this tint even when the source is dark: without it the
+     * chroma of a deep blue or red is quantised away by the encoder and the colour is lost.
+     * Neutral (grey) cells are not lifted, so black stays black.
+     */
+    private static final float CELL_TINT_MIN_SATURATED = 0.25f;
 
     private final char[] palette;
     /** Precomputed palette index for every possible luminance value. */
@@ -26,8 +48,11 @@ public final class AsciiConverter implements AutoCloseable {
     private final int cellWidth;
     private final int cellHeight;
     private final int ascent;
+    private final int offsetX;
+    private final int offsetY;
     private final int outputWidth;
     private final int outputHeight;
+    private final boolean colorize;
 
     private final BufferedImage grid;
     private final BufferedImage output;
@@ -35,14 +60,25 @@ public final class AsciiConverter implements AutoCloseable {
     private final ImageResizer resizer;
     private final int[] pixels;
     private final char[] chars;
+    private final int[] colors;
+    private final int[] cellTints;
+    private final float[] hsb = new float[3];
 
     public AsciiConverter(ConversionConfig config, int sourceWidth, int sourceHeight) {
         if (sourceWidth <= 0 || sourceHeight <= 0) {
             throw new IllegalArgumentException("некорректное разрешение кадра: " + sourceWidth + "x" + sourceHeight);
         }
         this.palette = config.getCharset().toCharArray();
+        this.colorize = config.isColorize();
 
-        Font font = new Font(config.getFontName(), Font.BOLD, config.getFontSize());
+        // H.264 and YUV 4:2:0 need even dimensions; normal videos already are.
+        this.outputWidth = sourceWidth + (sourceWidth & 1);
+        this.outputHeight = sourceHeight + (sourceHeight & 1);
+
+        int fontSize = config.getFontSize() > 0
+                ? config.getFontSize()
+                : autoFontSize(config.getFontName(), outputWidth, config.getWidth());
+        Font font = new Font(config.getFontName(), Font.BOLD, fontSize);
         if (!font.getFamily().equalsIgnoreCase(config.getFontName())) {
             System.err.println("Предупреждение: шрифт '" + config.getFontName() + "' не найден, используется '" + font.getFamily() + "'");
         }
@@ -51,17 +87,13 @@ public final class AsciiConverter implements AutoCloseable {
         this.cellHeight = Math.max(1, metrics.getHeight());
         this.ascent = metrics.getAscent();
 
-        this.columns = config.getWidth();
-        // Characters are taller than wide, so the grid has to be compressed vertically
-        // by the cell aspect ratio to keep the original picture proportions.
-        double cellAspect = (double) cellWidth / cellHeight;
-        this.rows = Math.max(1, (int) Math.round(columns * cellAspect * sourceHeight / (double) sourceWidth));
-
-        int rawWidth = columns * cellWidth;
-        int rawHeight = rows * cellHeight;
-        // YUV 4:2:0 (H.264/mpeg4) requires even dimensions.
-        this.outputWidth = rawWidth + (rawWidth & 1);
-        this.outputHeight = rawHeight + (rawHeight & 1);
+        // A tiny frame with a big font cannot hold the requested column count; shrink the grid
+        // instead of drawing glyphs outside the image.
+        this.columns = Math.max(1, Math.min(config.getWidth(), outputWidth / cellWidth));
+        // The glyph grid covers the frame; any leftover pixels are split evenly as black margins.
+        this.rows = Math.max(1, outputHeight / cellHeight);
+        this.offsetX = Math.max(0, (outputWidth - columns * cellWidth) / 2);
+        this.offsetY = Math.max(0, (outputHeight - rows * cellHeight) / 2);
 
         buildPaletteTable(config.getContrast());
 
@@ -71,9 +103,24 @@ public final class AsciiConverter implements AutoCloseable {
         // would be converted to a 4 channel ARGB frame and the encoder would read it as RGBA.
         this.output = new BufferedImage(outputWidth, outputHeight, BufferedImage.TYPE_3BYTE_BGR);
         this.outputGraphics = output.createGraphics();
-        this.outputGraphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        // Crisp glyphs: antialiasing turns thin strokes grey and the encoder blurs them further.
+        this.outputGraphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
         this.pixels = new int[columns * rows];
         this.chars = new char[columns * rows];
+        this.colors = new int[columns * rows];
+        this.cellTints = new int[columns * rows];
+    }
+
+    /**
+     * Picks the font size whose glyph advance best fills {@code targetWidth / columns} pixels,
+     * so the ASCII grid always spans the whole frame regardless of the video resolution.
+     */
+    private static int autoFontSize(String fontName, int targetWidth, int columns) {
+        Font reference = new Font(fontName, Font.BOLD, REFERENCE_FONT_SIZE);
+        int referenceWidth = Math.max(1, measure(reference).charWidth('M'));
+        double cellWidth = (double) targetWidth / columns;
+        long size = Math.round(REFERENCE_FONT_SIZE * cellWidth / referenceWidth);
+        return (int) Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, size));
     }
 
     /**
@@ -102,7 +149,7 @@ public final class AsciiConverter implements AutoCloseable {
     }
 
     /**
-     * Converts one frame into characters.
+     * Converts one frame into characters and glyph colours.
      *
      * @return internal character buffer of size {@code columns * rows} (reused on the next call)
      */
@@ -110,18 +157,52 @@ public final class AsciiConverter implements AutoCloseable {
         BufferedImage scaled = resizer.resize(source);
         scaled.getRGB(0, 0, columns, rows, pixels, 0, columns);
         for (int i = 0; i < pixels.length; i++) {
-            chars[i] = palette[paletteIndexByLuma[GrayscaleConverter.luminance(pixels[i])]];
+            int rgb = pixels[i];
+            int luma = GrayscaleConverter.luminance(rgb);
+            chars[i] = palette[paletteIndexByLuma[luma]];
+            if (colorize) {
+                Color.RGBtoHSB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, hsb);
+                colors[i] = tinted(MIN_GLYPH_BRIGHTNESS + (1.0f - MIN_GLYPH_BRIGHTNESS) * (luma / 255.0f));
+                cellTints[i] = tinted(Math.max(CELL_TINT_RANGE * (luma / 255.0f),
+                        CELL_TINT_MIN_SATURATED * hsb[1]));
+            } else {
+                colors[i] = Color.WHITE.getRGB();
+                cellTints[i] = Color.BLACK.getRGB();
+            }
         }
         return chars;
+    }
+
+    /**
+     * Builds a colour from the hue and saturation currently stored in {@link #hsb} and an explicit
+     * brightness, so characters stay readable while the picture keeps its colours.
+     */
+    private int tinted(float brightness) {
+        return Color.HSBtoRGB(hsb[0], hsb[1], brightness) | 0xFF000000;
     }
 
     /** Draws the characters produced by {@link #toAscii(BufferedImage)} into the reusable output image. */
     public BufferedImage render() {
         outputGraphics.setColor(Color.BLACK);
         outputGraphics.fillRect(0, 0, outputWidth, outputHeight);
-        outputGraphics.setColor(Color.WHITE);
+        char space = palette[0];
         for (int row = 0; row < rows; row++) {
-            outputGraphics.drawChars(chars, row * columns, columns, 0, row * cellHeight + ascent);
+            int y = offsetY + row * cellHeight + ascent;
+            int rowStart = row * columns;
+            for (int column = 0; column < columns; column++) {
+                int index = rowStart + column;
+                if (colorize) {
+                    outputGraphics.setColor(new Color(cellTints[index]));
+                    outputGraphics.fillRect(offsetX + column * cellWidth, offsetY + row * cellHeight,
+                            cellWidth, cellHeight);
+                }
+                char symbol = chars[index];
+                if (symbol == space) {
+                    continue;
+                }
+                outputGraphics.setColor(new Color(colors[index]));
+                outputGraphics.drawChars(chars, index, 1, offsetX + column * cellWidth, y);
+            }
         }
         return output;
     }
@@ -138,6 +219,14 @@ public final class AsciiConverter implements AutoCloseable {
 
     public int getRows() {
         return rows;
+    }
+
+    public int getCellWidth() {
+        return cellWidth;
+    }
+
+    public int getCellHeight() {
+        return cellHeight;
     }
 
     public int getOutputWidth() {

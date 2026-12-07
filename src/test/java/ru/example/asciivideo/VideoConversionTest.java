@@ -17,8 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Integration test with real FFmpeg natives: a synthetic 3 second clip is encoded,
- * converted to ASCII video and then decoded again.
+ * Integration test with real FFmpeg natives: a synthetic clip is encoded, converted to ASCII
+ * video and then decoded again.
  */
 class VideoConversionTest {
 
@@ -40,7 +40,6 @@ class VideoConversionTest {
         config.setInput(input);
         config.setOutput(output);
         config.setWidth(40);
-        config.setFontSize(10);
         config.setKeepAudio(false);
         config.validate();
 
@@ -51,18 +50,16 @@ class VideoConversionTest {
 
         try (VideoReader reader = new VideoReader(output)) {
             reader.open();
-            assertTrue(reader.getWidth() > 100, "output width must follow the ASCII grid");
-            assertTrue(reader.getHeight() > 20, "output height must follow the ASCII grid");
 
-            double aspect = (double) reader.getWidth() / reader.getHeight();
-            assertEquals((double) WIDTH / HEIGHT, aspect, 0.15, "output must keep the source aspect ratio");
+            assertEquals(WIDTH, reader.getWidth(), "output must keep the source resolution");
+            assertEquals(HEIGHT, reader.getHeight(), "output must keep the source resolution");
 
             long frames = 0;
             BufferedImage frame;
             while ((frame = reader.readImage()) != null) {
                 frames++;
                 if (frames == 20) {
-                    assertGrayscaleContent(frame);
+                    assertAsciiContent(frame);
                 }
                 if (frames > 10_000) {
                     throw new AssertionError("output video seems to be endless");
@@ -73,41 +70,89 @@ class VideoConversionTest {
         }
     }
 
+    @Test
+    void coloredOutputKeepsSourceHue() throws Exception {
+        Path input = tempDir.resolve("colored.mp4");
+        Path output = tempDir.resolve("colored_ascii.mp4");
+        createRedOnBlueVideo(input);
+
+        ConversionConfig config = new ConversionConfig();
+        config.setInput(input);
+        config.setOutput(output);
+        config.setWidth(40);
+        config.setKeepAudio(false);
+        config.validate();
+        assertTrue(config.isColorize(), "colour is the default");
+
+        VideoProcessor.convert(config);
+
+        try (VideoReader reader = new VideoReader(output)) {
+            reader.open();
+            BufferedImage frame = reader.readImage();
+            assertTrue(frame != null, "output must contain frames");
+
+            int redish = 0;
+            int bluish = 0;
+            for (int y = 0; y < frame.getHeight(); y++) {
+                for (int x = 0; x < frame.getWidth(); x++) {
+                    int rgb = frame.getRGB(x, y);
+                    int red = (rgb >> 16) & 0xFF;
+                    int blue = rgb & 0xFF;
+                    if (red > 60 && red > blue + 30) {
+                        redish++;
+                    } else if (blue > 60 && blue > red + 30) {
+                        bluish++;
+                    }
+                }
+            }
+            assertTrue(redish > 0, "bright source areas must render as reddish glyphs");
+            assertTrue(bluish > 0, "dark source areas must render as bluish glyphs");
+        }
+    }
+
     /**
-     * The ASCII frame is white characters on a black background, so the decoded video must be
-     * neutral gray. A color cast means the encoder received the pixels in the wrong channel order.
+     * The ASCII frame is characters on a black background, so it must contain dark pixels
+     * and a meaningful amount of lit glyph pixels.
      */
-    private static void assertGrayscaleContent(BufferedImage frame) {
+    private static void assertAsciiContent(BufferedImage frame) {
         long dark = 0;
         long bright = 0;
         long total = 0;
-        int maxChannelSpread = 0;
         for (int y = 0; y < frame.getHeight(); y += 4) {
             for (int x = 0; x < frame.getWidth(); x += 4) {
                 int rgb = frame.getRGB(x, y);
-                int red = (rgb >> 16) & 0xFF;
-                int green = (rgb >> 8) & 0xFF;
-                int blue = rgb & 0xFF;
-                maxChannelSpread = Math.max(maxChannelSpread,
-                        Math.max(red, Math.max(green, blue)) - Math.min(red, Math.min(green, blue)));
-                int luma = (red + green + blue) / 3;
+                int luma = (((rgb >> 16) & 0xFF) + ((rgb >> 8) & 0xFF) + (rgb & 0xFF)) / 3;
                 if (luma < 60) {
                     dark++;
-                } else if (luma > 170) {
+                } else if (luma > 100) {
                     bright++;
                 }
                 total++;
             }
         }
-        assertTrue(maxChannelSpread < 40, "decoded ASCII frame must stay grayscale, spread was " + maxChannelSpread);
         assertTrue(dark > total / 2, "background of the ASCII frame must be dark, dark ratio=" + (double) dark / total);
-        assertTrue(bright > total / 100, "ASCII frame must contain rendered characters, bright ratio=" + (double) bright / total);
+        assertTrue(bright > total / 200, "ASCII frame must contain rendered characters, bright ratio=" + (double) bright / total);
     }
 
     private static void createTestVideo(Path target) throws Exception {
-        try (VideoWriter writer = new VideoWriter(target.toFile(), WIDTH, HEIGHT, FPS)) {
+        try (VideoWriter writer = new VideoWriter(target.toFile(), "mp4", WIDTH, HEIGHT, FPS)) {
             for (int index = 0; index < SECONDS * FPS; index++) {
                 writer.write(frame(index));
+            }
+        }
+    }
+
+    private static void createRedOnBlueVideo(Path target) throws Exception {
+        try (VideoWriter writer = new VideoWriter(target.toFile(), "mp4", WIDTH, HEIGHT, FPS)) {
+            for (int index = 0; index < FPS; index++) {
+                BufferedImage image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
+                Graphics2D graphics = image.createGraphics();
+                graphics.setColor(new Color(0x0000FF));
+                graphics.fillRect(0, 0, WIDTH, HEIGHT);
+                graphics.setColor(new Color(0xFF0000));
+                graphics.fillRect(0, 0, WIDTH, HEIGHT / 2);
+                graphics.dispose();
+                writer.write(image);
             }
         }
     }

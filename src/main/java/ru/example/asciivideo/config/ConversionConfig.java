@@ -14,17 +14,18 @@ public final class ConversionConfig {
     public static final String DEFAULT_CHARSET = " .:-=+*#%@";
     public static final int DEFAULT_WIDTH = 120;
     public static final String DEFAULT_FONT = "Monospaced";
-    public static final int DEFAULT_FONT_SIZE = 14;
 
     private Path input;
     private Path output;
     private int width = DEFAULT_WIDTH;
     private String charset = DEFAULT_CHARSET;
     private String fontName = DEFAULT_FONT;
-    private int fontSize = DEFAULT_FONT_SIZE;
+    /** 0 means "pick a size that makes the grid fill the source resolution". */
+    private int fontSize;
     /** 0 means "same frame rate as the source video". */
     private double fps;
     private double contrast = 1.0;
+    private boolean colorize = true;
     private boolean keepAudio = true;
     private Path ffmpegPath;
 
@@ -92,6 +93,14 @@ public final class ConversionConfig {
         this.contrast = contrast;
     }
 
+    public boolean isColorize() {
+        return colorize;
+    }
+
+    public void setColorize(boolean colorize) {
+        this.colorize = colorize;
+    }
+
     public boolean isKeepAudio() {
         return keepAudio;
     }
@@ -144,8 +153,11 @@ public final class ConversionConfig {
         if (fontName == null || fontName.isBlank()) {
             throw new IllegalArgumentException("имя шрифта не может быть пустым");
         }
-        if (fontSize < 6 || fontSize > 72) {
-            throw new IllegalArgumentException("размер шрифта должен быть в диапазоне 6..72, получено " + fontSize);
+        if (fontSize < 0 || fontSize > 200) {
+            throw new IllegalArgumentException("размер шрифта должен быть 0 (авто) или в диапазоне 6..200, получено " + fontSize);
+        }
+        if (fontSize > 0 && fontSize < 6) {
+            throw new IllegalArgumentException("размер шрифта должен быть 0 (авто) или в диапазоне 6..200, получено " + fontSize);
         }
         if (fps < 0 || (fps > 0 && (fps < 1 || fps > 120))) {
             throw new IllegalArgumentException("FPS должен быть 0 (как в исходнике) или в диапазоне 1..120, получено " + fps);

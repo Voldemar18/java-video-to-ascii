@@ -18,9 +18,10 @@ public final class CommandLineParser {
             "  -w, --width <N>      ширина ASCII-сетки в символах (по умолчанию " + ConversionConfig.DEFAULT_WIDTH + ")",
             "      --chars <S>      набор символов от светлого к тёмному (по умолчанию \"" + ConversionConfig.DEFAULT_CHARSET + "\")",
             "      --font <NAME>    шрифт отрисовки (по умолчанию " + ConversionConfig.DEFAULT_FONT + ")",
-            "      --font-size <N>  размер шрифта (по умолчанию " + ConversionConfig.DEFAULT_FONT_SIZE + ")",
+            "      --font-size <N>  размер шрифта, 0 = подобрать под разрешение видео (по умолчанию 0)",
             "      --fps <F>        FPS результата, 0 = как в исходнике (по умолчанию 0)",
             "      --contrast <C>   контраст, 1.0 = без изменений (по умолчанию 1.0)",
+            "      --no-color       чёрно-белые символы вместо цветных",
             "      --no-audio       не добавлять аудиодорожку исходного видео",
             "      --ffmpeg <PATH>  путь к ffmpeg для добавления аудио",
             "  -h, --help           показать эту справку");
@@ -54,6 +55,7 @@ public final class CommandLineParser {
                 case "--fps" -> config.setFps(parseDouble(arg, value(args, ++i, arg)));
                 case "--contrast" -> config.setContrast(parseDouble(arg, value(args, ++i, arg)));
                 case "--no-audio" -> config.setKeepAudio(false);
+                case "--no-color" -> config.setColorize(false);
                 case "--ffmpeg" -> config.setFfmpegPath(Paths.get(value(args, ++i, arg)));
                 default -> {
                     if (arg.startsWith("-")) {

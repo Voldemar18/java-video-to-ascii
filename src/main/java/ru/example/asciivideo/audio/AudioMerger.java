@@ -34,7 +34,7 @@ public final class AudioMerger {
             return;
         }
 
-        Path merged = video.resolveSibling(video.getFileName() + ".audio.mp4");
+        Path merged = video.resolveSibling(video.getFileName() + ".audio" + extensionWithDot(video));
         List<String> command = List.of(
                 ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
                 "-i", video.toString(),
@@ -43,7 +43,7 @@ public final class AudioMerger {
                 "-map", "1:a:0?",
                 "-c:v", "copy",
                 "-c:a", "aac",
-                "-shortest",
+                "-b:a", "192k",
                 merged.toString());
 
         Path log = null;
@@ -80,6 +80,12 @@ public final class AudioMerger {
                 deleteQuietly(log);
             }
         }
+    }
+
+    private static String extensionWithDot(Path file) {
+        String name = file.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(dot) : ".mp4";
     }
 
     private static String findFfmpeg(Path configured) {

@@ -18,7 +18,6 @@ class AsciiConverterTest {
     private static ConversionConfig config(int width) {
         ConversionConfig config = new ConversionConfig();
         config.setWidth(width);
-        config.setFontSize(10);
         return config;
     }
 
@@ -87,12 +86,27 @@ class AsciiConverterTest {
     }
 
     @Test
-    void outputKeepsSourceAspectRatio() {
-        try (AsciiConverter ascii = new AsciiConverter(config(100), 640, 360)) {
-            double sourceRatio = 640.0 / 360.0;
-            double outputRatio = (double) ascii.getOutputWidth() / ascii.getOutputHeight();
-            assertEquals(sourceRatio, outputRatio, sourceRatio * 0.10,
-                    "ASCII cells are taller than wide, the rendered frame must compensate");
+    void outputResolutionEqualsSourceResolution() {
+        try (AsciiConverter ascii = new AsciiConverter(config(100), 848, 464)) {
+            assertEquals(848, ascii.getOutputWidth(), "ASCII frame must keep the source width");
+            assertEquals(464, ascii.getOutputHeight(), "ASCII frame must keep the source height");
+            assertTrue(ascii.getColumns() * ascii.getCellWidth() <= ascii.getOutputWidth(),
+                    "the glyph grid must fit into the frame");
+            assertTrue(ascii.getRows() * ascii.getCellHeight() <= ascii.getOutputHeight(),
+                    "the glyph grid must fit into the frame");
+        }
+    }
+
+    @Test
+    void autoFontSizeFillsFrameWidth() {
+        try (AsciiConverter small = new AsciiConverter(config(120), 320, 240);
+             AsciiConverter large = new AsciiConverter(config(120), 1920, 1080)) {
+            assertTrue(large.getCellWidth() > small.getCellWidth(),
+                    "a bigger frame must use bigger glyphs for the same column count");
+            for (AsciiConverter ascii : new AsciiConverter[]{small, large}) {
+                double coverage = (double) ascii.getColumns() * ascii.getCellWidth() / ascii.getOutputWidth();
+                assertTrue(coverage > 0.75, "glyphs must span the frame width, coverage was " + coverage);
+            }
         }
     }
 
@@ -116,20 +130,74 @@ class AsciiConverterTest {
     void renderedFrameHasRequestedSizeAndContent() {
         try (AsciiConverter ascii = new AsciiConverter(config(80), 640, 360)) {
             BufferedImage rendered = ascii.convert(horizontalGradient(640, 360));
-            assertEquals(ascii.getOutputWidth(), rendered.getWidth());
-            assertEquals(ascii.getOutputHeight(), rendered.getHeight());
+            assertEquals(640, rendered.getWidth());
+            assertEquals(360, rendered.getHeight());
 
-            boolean hasBrightPixels = false;
-            for (int x = 0; x < rendered.getWidth() && !hasBrightPixels; x++) {
-                for (int y = 0; y < rendered.getHeight(); y++) {
-                    int rgb = rendered.getRGB(x, y) & 0xFF;
-                    if (rgb > 200) {
-                        hasBrightPixels = true;
-                        break;
+            int lit = 0;
+            int dark = 0;
+            for (int y = 0; y < rendered.getHeight(); y += 2) {
+                for (int x = 0; x < rendered.getWidth(); x += 2) {
+                    int luma = rendered.getRGB(x, y) & 0xFF;
+                    if (luma > 110) {
+                        lit++;
+                    } else if (luma < 40) {
+                        dark++;
                     }
                 }
             }
-            assertTrue(hasBrightPixels, "rendered ASCII frame must contain drawn characters");
+            assertTrue(lit > 0, "rendered ASCII frame must contain drawn characters");
+            assertTrue(dark > 0, "rendered ASCII frame must keep a black background");
+        }
+    }
+
+    @Test
+    void coloredGlyphsKeepSourceHue() {
+        BufferedImage image = new BufferedImage(200, 100, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setColor(new Color(0x008000));
+        graphics.fillRect(0, 0, 200, 100);
+        graphics.dispose();
+
+        try (AsciiConverter ascii = new AsciiConverter(config(40), 200, 100)) {
+            BufferedImage rendered = ascii.convert(image);
+            int greenish = 0;
+            for (int y = 0; y < rendered.getHeight(); y++) {
+                for (int x = 0; x < rendered.getWidth(); x++) {
+                    int rgb = rendered.getRGB(x, y);
+                    int red = (rgb >> 16) & 0xFF;
+                    int green = (rgb >> 8) & 0xFF;
+                    int blue = rgb & 0xFF;
+                    if (green > red + 40 && green > blue + 40) {
+                        greenish++;
+                    }
+                }
+            }
+            assertTrue(greenish > 0, "green source must produce green glyphs");
+        }
+    }
+
+    @Test
+    void noColorProducesWhiteGlyphs() {
+        ConversionConfig config = config(40);
+        config.setColorize(false);
+        BufferedImage image = new BufferedImage(200, 100, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setColor(new Color(0x008000));
+        graphics.fillRect(0, 0, 200, 100);
+        graphics.dispose();
+
+        try (AsciiConverter ascii = new AsciiConverter(config, 200, 100)) {
+            BufferedImage rendered = ascii.convert(image);
+            for (int y = 0; y < rendered.getHeight(); y++) {
+                for (int x = 0; x < rendered.getWidth(); x++) {
+                    int rgb = rendered.getRGB(x, y);
+                    int red = (rgb >> 16) & 0xFF;
+                    int green = (rgb >> 8) & 0xFF;
+                    int blue = rgb & 0xFF;
+                    assertEquals(red, green, "monochrome mode must not tint glyphs");
+                    assertEquals(green, blue, "monochrome mode must not tint glyphs");
+                }
+            }
         }
     }
 

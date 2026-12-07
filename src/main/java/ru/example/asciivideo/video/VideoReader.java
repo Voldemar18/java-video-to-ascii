@@ -51,6 +51,11 @@ public final class VideoReader implements AutoCloseable {
         return Math.max(0, grabber.getLengthInFrames());
     }
 
+    /** @return source duration in seconds, or 0 when the container does not report it */
+    public double getDurationSeconds() {
+        return Math.max(0, grabber.getLengthInTime() / 1_000_000.0);
+    }
+
     /** @return next decoded image or {@code null} at the end of the stream */
     public BufferedImage readImage() throws ConversionException {
         try {

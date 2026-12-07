@@ -4,22 +4,29 @@ import org.bytedeco.javacv.FFmpegFrameRecorder;
 import org.bytedeco.javacv.Java2DFrameConverter;
 import ru.example.asciivideo.exception.ConversionException;
 
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.util.Locale;
 
 /**
- * Writes rendered ASCII frames into an MP4 file.
- * The codec is negotiated: libx264 when the bundled FFmpeg has it, plain mpeg4 otherwise.
+ * Writes rendered ASCII frames into a video file.
+ * The container follows the output file extension, the codec is negotiated:
+ * H.264 when the bundled FFmpeg provides an encoder, plain mpeg4 otherwise.
  */
 public final class VideoWriter implements AutoCloseable {
 
-    private static final String[] CODECS = {"libx264", "mpeg4"};
+    private static final String[] CODECS = {"libopenh264", "libx264", "mpeg4"};
 
     private final FFmpegFrameRecorder recorder;
     private final Java2DFrameConverter converter = new Java2DFrameConverter();
+    private final int width;
+    private final int height;
+    /** Reusable conversion buffer; JavaCV must receive a 3 channel BGR image. */
+    private BufferedImage bgrBuffer;
     private boolean stopped;
 
-    public VideoWriter(File output, int width, int height, double frameRate) throws ConversionException {
+    public VideoWriter(File output, String format, int width, int height, double frameRate) throws ConversionException {
         if (width <= 0 || height <= 0) {
             throw new ConversionException("некорректный размер выходного видео: " + width + "x" + height);
         }
@@ -27,10 +34,10 @@ public final class VideoWriter implements AutoCloseable {
         FFmpegFrameRecorder startedRecorder = null;
         for (String codec : CODECS) {
             FFmpegFrameRecorder candidate = new FFmpegFrameRecorder(output, width, height, 0);
-            candidate.setFormat("mp4");
+            candidate.setFormat(format);
             candidate.setVideoCodecName(codec);
             candidate.setFrameRate(frameRate);
-            candidate.setVideoBitrate(Math.max(400_000, width * height * 3));
+            candidate.setVideoBitrate(Math.max(1_000_000, width * height * 4));
             candidate.setGopSize((int) Math.max(1, Math.round(frameRate * 2)));
             try {
                 candidate.start();
@@ -46,17 +53,69 @@ public final class VideoWriter implements AutoCloseable {
             }
         }
         if (startedRecorder == null) {
-            throw new ConversionException("не удалось запустить видеокодер (libx264/mpeg4) для файла " + output, lastFailure);
+            throw new ConversionException("не удалось запустить видеокодер (h264/mpeg4) для файла " + output, lastFailure);
         }
         this.recorder = startedRecorder;
+        this.width = width;
+        this.height = height;
     }
 
     public void write(BufferedImage image) throws ConversionException {
         try {
-            recorder.record(converter.convert(image));
+            recorder.record(converter.convert(toBgr(image)));
         } catch (Exception e) {
             throw new ConversionException("ошибка записи кадра в выходной файл: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * JavaCV maps an {@code INT_RGB} image to a 4 channel frame and the encoder then reads it as
+     * RGBA, which scrambles the colours. Normalising to 3BYTE_BGR keeps the channels correct.
+     */
+    private BufferedImage toBgr(BufferedImage image) {
+        if (image.getType() == BufferedImage.TYPE_3BYTE_BGR) {
+            return image;
+        }
+        if (bgrBuffer == null || bgrBuffer.getWidth() != width || bgrBuffer.getHeight() != height) {
+            bgrBuffer = new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR);
+        }
+        Graphics2D graphics = bgrBuffer.createGraphics();
+        try {
+            graphics.drawImage(image, 0, 0, null);
+        } finally {
+            graphics.dispose();
+        }
+        return bgrBuffer;
+    }
+
+    /**
+     * Maps a file extension to the FFmpeg muxer name, so the result keeps the container
+     * of the source video.
+     *
+     * @return muxer name, or {@code null} when the extension is unknown
+     */
+    public static String containerFormat(String extension) {
+        if (extension == null) {
+            return null;
+        }
+        return switch (extension.toLowerCase(Locale.ROOT)) {
+            case "mp4", "m4v" -> "mp4";
+            case "mov" -> "mov";
+            case "mkv" -> "matroska";
+            case "avi" -> "avi";
+            case "webm" -> "webm";
+            case "flv" -> "flv";
+            case "wmv", "asf" -> "asf";
+            case "ts" -> "mpegts";
+            default -> null;
+        };
+    }
+
+    /** @return file extension without the dot, or an empty string when there is none */
+    public static String extensionOf(File file) {
+        String name = file.getName();
+        int dot = name.lastIndexOf('.');
+        return dot > 0 && dot < name.length() - 1 ? name.substring(dot + 1) : "";
     }
 
     @Override
