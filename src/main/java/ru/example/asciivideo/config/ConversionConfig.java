@@ -31,6 +31,8 @@ public final class ConversionConfig {
     private double scale;
     private double contrast = 1.0;
     private boolean colorize = true;
+    /** Flips the character mapping: dense symbols in the shadows instead of in the highlights. */
+    private boolean invert;
     private boolean keepAudio = true;
     private Path ffmpegPath;
 
@@ -114,10 +116,17 @@ public final class ConversionConfig {
         this.colorize = colorize;
     }
 
+    public boolean isInvert() {
+        return invert;
+    }
+
+    public void setInvert(boolean invert) {
+        this.invert = invert;
+    }
+
     public boolean isKeepAudio() {
         return keepAudio;
     }
-
     public void setKeepAudio(boolean keepAudio) {
         this.keepAudio = keepAudio;
     }

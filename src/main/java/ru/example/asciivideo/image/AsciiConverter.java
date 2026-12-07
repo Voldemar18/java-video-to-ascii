@@ -26,21 +26,19 @@ public final class AsciiConverter implements AutoCloseable {
     /** Every glyph should get at least this many pixels of width, otherwise characters smear. */
     private static final double MIN_CELL_PIXELS = 8.0;
     private static final double MAX_AUTO_SCALE = 3.0;
-    /** Characters are drawn at least this bright so coloured glyphs stay readable on black. */
-    private static final float MIN_GLYPH_BRIGHTNESS = 0.90f;
+    /**
+     * Glyph brightness follows the source pixel: dark cells stay dim, bright cells reach full
+     * brightness. Without this the picture would look like uniform white text on black instead
+     * of a reproduction of the source.
+     */
+    private static final float MIN_GLYPH_BRIGHTNESS = 0.30f;
     /**
      * Every cell gets a dark tint of its own colour. H.264 stores colour at half resolution,
      * so the colour of one-pixel glyph strokes alone would be lost; the tinted cell keeps it.
      * The tint follows the source brightness: black stays black, bright areas show their colour
      * in the sparse cell background.
      */
-    private static final float CELL_TINT_RANGE = 0.45f;
-    /**
-     * Saturated cells keep at least this tint even when the source is dark: without it the
-     * chroma of a deep blue or red is quantised away by the encoder and the colour is lost.
-     * Neutral (grey) cells are not lifted, so black stays black.
-     */
-    private static final float CELL_TINT_MIN_SATURATED = 0.25f;
+    private static final float CELL_TINT_RANGE = 0.80f;
 
     private final char[] palette;
     /** Precomputed palette index for every possible luminance value. */
@@ -101,7 +99,7 @@ public final class AsciiConverter implements AutoCloseable {
         this.offsetX = Math.max(0, (outputWidth - columns * cellWidth) / 2);
         this.offsetY = Math.max(0, (outputHeight - rows * cellHeight) / 2);
 
-        buildPaletteTable(config.getContrast());
+        buildPaletteTable(config.getContrast(), config.isInvert());
 
         this.grid = new BufferedImage(columns, rows, BufferedImage.TYPE_INT_RGB);
         this.resizer = new ImageResizer(grid);
@@ -149,16 +147,21 @@ public final class AsciiConverter implements AutoCloseable {
     }
 
     /**
-     * Maps luminance to palette entries. 0 = brightest symbol (' '), last index = darkest ('@').
-     * Bright areas get sparse characters, dark areas dense ones.
+     * Maps luminance to palette entries. Index 0 is the sparsest symbol (' '), the last index is
+     * the densest ('@').
+     *
+     * <p>By default the mapping follows the picture: bright areas get dense symbols, so a bright
+     * scene stays bright and a dark scene stays dark. {@code invert} flips it, which turns the
+     * result into a negative-looking picture with dense symbols in the shadows.</p>
      */
-    private void buildPaletteTable(double contrast) {
+    private void buildPaletteTable(double contrast, boolean invert) {
         int lastIndex = palette.length - 1;
         for (int luma = 0; luma < 256; luma++) {
             double brightness = luma / 255.0;
             double adjusted = 0.5 + (brightness - 0.5) * contrast;
             adjusted = Math.max(0.0, Math.min(1.0, adjusted));
-            paletteIndexByLuma[luma] = (int) Math.round((1.0 - adjusted) * lastIndex);
+            double density = invert ? 1.0 - adjusted : adjusted;
+            paletteIndexByLuma[luma] = (int) Math.round(density * lastIndex);
         }
     }
 
@@ -184,12 +187,18 @@ public final class AsciiConverter implements AutoCloseable {
         for (int i = 0; i < pixels.length; i++) {
             int rgb = pixels[i];
             int luma = GrayscaleConverter.luminance(rgb);
+            // Character density follows perceived brightness...
             chars[i] = palette[paletteIndexByLuma[luma]];
             if (colorize) {
-                Color.RGBtoHSB((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, hsb);
-                colors[i] = tinted(MIN_GLYPH_BRIGHTNESS + (1.0f - MIN_GLYPH_BRIGHTNESS) * (luma / 255.0f));
-                cellTints[i] = tinted(Math.max(CELL_TINT_RANGE * (luma / 255.0f),
-                        CELL_TINT_MIN_SATURATED * hsb[1]));
+                int red = (rgb >> 16) & 0xFF;
+                int green = (rgb >> 8) & 0xFF;
+                int blue = rgb & 0xFF;
+                // ...while the colour intensity uses the strongest channel, otherwise saturated
+                // colours (pure green, cyan, red) would come out much darker than the source.
+                float value = Math.max(red, Math.max(green, blue)) / 255.0f;
+                Color.RGBtoHSB(red, green, blue, hsb);
+                colors[i] = tinted(MIN_GLYPH_BRIGHTNESS + (1.0f - MIN_GLYPH_BRIGHTNESS) * value);
+                cellTints[i] = tinted(CELL_TINT_RANGE * value);
             } else {
                 colors[i] = Color.WHITE.getRGB();
                 cellTints[i] = Color.BLACK.getRGB();

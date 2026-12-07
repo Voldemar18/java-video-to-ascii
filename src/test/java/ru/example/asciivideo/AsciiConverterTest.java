@@ -43,22 +43,36 @@ class AsciiConverterTest {
     }
 
     @Test
-    void blackImageMapsToDensestSymbol() {
+    void blackImageMapsToSparsestSymbol() {
         try (AsciiConverter ascii = new AsciiConverter(config(60), 320, 180)) {
             char[] chars = ascii.toAscii(solid(320, 180, 0x000000));
             assertEquals(ascii.getColumns() * ascii.getRows(), chars.length);
             for (char symbol : chars) {
-                assertEquals('@', symbol, "black pixels must use the densest symbol");
+                assertEquals(' ', symbol, "black pixels must stay empty, not turn into dense glyphs");
             }
         }
     }
 
     @Test
-    void whiteImageMapsToSparsestSymbol() {
+    void whiteImageMapsToDensestSymbol() {
         try (AsciiConverter ascii = new AsciiConverter(config(60), 320, 180)) {
             char[] chars = ascii.toAscii(solid(320, 180, 0xFFFFFF));
             for (char symbol : chars) {
-                assertEquals(' ', symbol, "white pixels must use the sparsest symbol");
+                assertEquals('@', symbol, "white pixels must use the densest symbol");
+            }
+        }
+    }
+
+    @Test
+    void invertFlagFlipsTheMapping() {
+        ConversionConfig config = config(60);
+        config.setInvert(true);
+        try (AsciiConverter ascii = new AsciiConverter(config, 320, 180)) {
+            for (char symbol : ascii.toAscii(solid(320, 180, 0x000000))) {
+                assertEquals('@', symbol, "inverted mode puts dense symbols into the shadows");
+            }
+            for (char symbol : ascii.toAscii(solid(320, 180, 0xFFFFFF))) {
+                assertEquals(' ', symbol, "inverted mode leaves bright areas empty");
             }
         }
     }
@@ -71,15 +85,15 @@ class AsciiConverterTest {
             int columns = ascii.getColumns();
             int rows = ascii.getRows();
 
-            assertEquals('@', chars[0], "leftmost (darkest) column must be dense");
-            assertEquals(' ', chars[columns - 1], "rightmost (brightest) column must be sparse");
+            assertEquals(' ', chars[0], "leftmost (darkest) column must stay empty");
+            assertEquals('@', chars[columns - 1], "rightmost (brightest) column must be dense");
 
             for (int row = 0; row < rows; row++) {
                 for (int column = 1; column < columns; column++) {
                     int previous = palette.indexOf(chars[row * columns + column - 1]);
                     int current = palette.indexOf(chars[row * columns + column]);
-                    assertTrue(previous >= current,
-                            "brightness grows to the right, so the palette index must not grow");
+                    assertTrue(previous <= current,
+                            "brightness grows to the right, so the palette index must not shrink");
                 }
             }
         }
@@ -118,12 +132,38 @@ class AsciiConverterTest {
             char[] black = ascii.toAscii(solid(200, 100, 0x000000)).clone();
             char[] white = ascii.toAscii(solid(200, 100, 0xFFFFFF)).clone();
             for (char symbol : black) {
-                assertEquals('1', symbol);
+                assertEquals('0', symbol, "the first palette symbol belongs to the darkest pixels");
             }
             for (char symbol : white) {
-                assertEquals('0', symbol);
+                assertEquals('1', symbol, "the last palette symbol belongs to the brightest pixels");
             }
         }
+    }
+
+    /** The rendered picture must follow the source: a bright frame stays bright, a dark one stays dark. */
+    @Test
+    void renderedBrightnessFollowsSource() {
+        try (AsciiConverter ascii = new AsciiConverter(config(40), 320, 180)) {
+            double dark = meanLuma(ascii.convert(solid(320, 180, 0x000000)));
+            double mid = meanLuma(ascii.convert(solid(320, 180, 0x808080)));
+            double bright = meanLuma(ascii.convert(solid(320, 180, 0xFFFFFF)));
+
+            assertTrue(dark < 12, "a black source must render almost black, got " + dark);
+            assertTrue(bright > 120, "a white source must render bright, got " + bright);
+            assertTrue(dark < mid && mid < bright,
+                    "brightness must grow with the source: " + dark + " < " + mid + " < " + bright);
+        }
+    }
+
+    private static double meanLuma(BufferedImage image) {
+        long sum = 0;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int rgb = image.getRGB(x, y);
+                sum += (((rgb >> 16) & 0xFF) + ((rgb >> 8) & 0xFF) + (rgb & 0xFF)) / 3;
+            }
+        }
+        return (double) sum / (image.getWidth() * image.getHeight());
     }
 
     @Test
