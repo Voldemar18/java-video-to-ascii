@@ -37,7 +37,7 @@ public final class VideoWriter implements AutoCloseable {
             candidate.setFormat(format);
             candidate.setVideoCodecName(codec);
             candidate.setFrameRate(frameRate);
-            candidate.setVideoBitrate(Math.max(1_000_000, width * height * 4));
+            candidate.setVideoBitrate(bitrateFor(width, height, frameRate));
             candidate.setGopSize((int) Math.max(1, Math.round(frameRate * 2)));
             try {
                 candidate.start();
@@ -58,6 +58,16 @@ public final class VideoWriter implements AutoCloseable {
         this.recorder = startedRecorder;
         this.width = width;
         this.height = height;
+    }
+
+    /**
+     * Text is high frequency content: thin glyph strokes smear at the bitrate that suits
+     * ordinary video, so the result gets roughly 0.35 bit per pixel and frame, with a floor
+     * that keeps small frames sharp as well.
+     */
+    private static int bitrateFor(int width, int height, double frameRate) {
+        long bitsPerSecond = (long) (width * (double) height * frameRate * 0.35);
+        return (int) Math.max(4_000_000L, Math.min(60_000_000L, bitsPerSecond));
     }
 
     public void write(BufferedImage image) throws ConversionException {

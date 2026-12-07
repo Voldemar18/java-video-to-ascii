@@ -23,6 +23,9 @@ public final class AsciiConverter implements AutoCloseable {
     private static final int REFERENCE_FONT_SIZE = 100;
     private static final int MIN_FONT_SIZE = 6;
     private static final int MAX_FONT_SIZE = 200;
+    /** Every glyph should get at least this many pixels of width, otherwise characters smear. */
+    private static final double MIN_CELL_PIXELS = 8.0;
+    private static final double MAX_AUTO_SCALE = 3.0;
     /** Characters are drawn at least this bright so coloured glyphs stay readable on black. */
     private static final float MIN_GLYPH_BRIGHTNESS = 0.90f;
     /**
@@ -72,8 +75,9 @@ public final class AsciiConverter implements AutoCloseable {
         this.colorize = config.isColorize();
 
         // H.264 and YUV 4:2:0 need even dimensions; normal videos already are.
-        this.outputWidth = sourceWidth + (sourceWidth & 1);
-        this.outputHeight = sourceHeight + (sourceHeight & 1);
+        double scale = config.getScale() > 0 ? config.getScale() : autoScale(sourceWidth, config.getWidth());
+        this.outputWidth = even((int) Math.round(sourceWidth * scale));
+        this.outputHeight = even((int) Math.round(sourceHeight * scale));
 
         int fontSize = config.getFontSize() > 0
                 ? config.getFontSize()
@@ -84,7 +88,9 @@ public final class AsciiConverter implements AutoCloseable {
         }
         FontMetrics metrics = measure(font);
         this.cellWidth = Math.max(1, metrics.charWidth('M'));
-        this.cellHeight = Math.max(1, metrics.getHeight());
+        // Ascent + descent instead of getHeight(): the default line spacing adds empty rows
+        // between the glyphs, which makes the characters look oversized and the picture sparse.
+        this.cellHeight = Math.max(1, metrics.getAscent() + metrics.getDescent());
         this.ascent = metrics.getAscent();
 
         // A tiny frame with a big font cannot hold the requested column count; shrink the grid
@@ -109,6 +115,25 @@ public final class AsciiConverter implements AutoCloseable {
         this.chars = new char[columns * rows];
         this.colors = new int[columns * rows];
         this.cellTints = new int[columns * rows];
+    }
+
+    /** H.264 with YUV 4:2:0 requires even frame dimensions. */
+    private static int even(int value) {
+        return Math.max(2, value + (value & 1));
+    }
+
+    /**
+     * Chooses the frame scale that keeps glyphs legible. A dense grid on a small frame gives
+     * every character only a few pixels, and the video looks blurred; upscaling the frame
+     * (never downscaling it) gives the same character count enough pixels to stay sharp.
+     */
+    private static double autoScale(int sourceWidth, int columns) {
+        double cellPixels = (double) sourceWidth / columns;
+        if (cellPixels >= MIN_CELL_PIXELS) {
+            return 1.0;
+        }
+        double scale = MIN_CELL_PIXELS / cellPixels;
+        return Math.min(MAX_AUTO_SCALE, scale);
     }
 
     /**

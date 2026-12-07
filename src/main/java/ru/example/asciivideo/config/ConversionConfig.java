@@ -12,7 +12,7 @@ public final class ConversionConfig {
 
     /** Symbols ordered from the lightest (bright pixels) to the densest (dark pixels). */
     public static final String DEFAULT_CHARSET = " .:-=+*#%@";
-    public static final int DEFAULT_WIDTH = 120;
+    public static final int DEFAULT_WIDTH = 160;
     public static final String DEFAULT_FONT = "Monospaced";
 
     private Path input;
@@ -24,6 +24,11 @@ public final class ConversionConfig {
     private int fontSize;
     /** 0 means "same frame rate as the source video". */
     private double fps;
+    /**
+     * Output resolution multiplier. 0 (default) picks the smallest scale that still gives every
+     * glyph enough pixels to stay sharp; 1 keeps the source resolution exactly; 2 doubles it.
+     */
+    private double scale;
     private double contrast = 1.0;
     private boolean colorize = true;
     private boolean keepAudio = true;
@@ -83,6 +88,14 @@ public final class ConversionConfig {
 
     public void setFps(double fps) {
         this.fps = fps;
+    }
+
+    public double getScale() {
+        return scale;
+    }
+
+    public void setScale(double scale) {
+        this.scale = scale;
     }
 
     public double getContrast() {
@@ -161,6 +174,9 @@ public final class ConversionConfig {
         }
         if (fps < 0 || (fps > 0 && (fps < 1 || fps > 120))) {
             throw new IllegalArgumentException("FPS должен быть 0 (как в исходнике) или в диапазоне 1..120, получено " + fps);
+        }
+        if (scale < 0 || (scale > 0 && (scale < 0.25 || scale > 4.0))) {
+            throw new IllegalArgumentException("масштаб должен быть 0 (авто) или в диапазоне 0.25..4.0, получено " + scale);
         }
         if (contrast < 0.2 || contrast > 5.0) {
             throw new IllegalArgumentException("контраст должен быть в диапазоне 0.2..5.0, получено " + contrast);

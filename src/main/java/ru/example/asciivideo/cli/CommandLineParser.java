@@ -19,6 +19,7 @@ public final class CommandLineParser {
             "      --chars <S>      набор символов от светлого к тёмному (по умолчанию \"" + ConversionConfig.DEFAULT_CHARSET + "\")",
             "      --font <NAME>    шрифт отрисовки (по умолчанию " + ConversionConfig.DEFAULT_FONT + ")",
             "      --font-size <N>  размер шрифта, 0 = подобрать под разрешение видео (по умолчанию 0)",
+            "      --scale <F>      масштаб кадра результата, 0 = авто (по умолчанию 0)",
             "      --fps <F>        FPS результата, 0 = как в исходнике (по умолчанию 0)",
             "      --contrast <C>   контраст, 1.0 = без изменений (по умолчанию 1.0)",
             "      --no-color       чёрно-белые символы вместо цветных",
@@ -53,6 +54,7 @@ public final class CommandLineParser {
                 case "--font" -> config.setFontName(value(args, ++i, arg));
                 case "--font-size" -> config.setFontSize(parseInt(arg, value(args, ++i, arg)));
                 case "--fps" -> config.setFps(parseDouble(arg, value(args, ++i, arg)));
+                case "--scale" -> config.setScale(parseDouble(arg, value(args, ++i, arg)));
                 case "--contrast" -> config.setContrast(parseDouble(arg, value(args, ++i, arg)));
                 case "--no-audio" -> config.setKeepAudio(false);
                 case "--no-color" -> config.setColorize(false);
