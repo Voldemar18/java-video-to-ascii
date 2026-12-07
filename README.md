@@ -12,14 +12,43 @@ input.mp4  ->  [FFmpegFrameGrabber] -> BufferedImage -> ASCII-сетка -> от
 ## Требования
 
 * JDK 17 или новее (проект компилируется с `maven.compiler.release=17`).
-* Maven 3.8+.
+* Maven 3.8+ — либо Maven, встроенный в IntelliJ IDEA (см. ниже).
 * FFmpeg CLI — только для переноса аудио. Без него видео всё равно создаётся, но без звука.
   Если ffmpeg есть в `PATH` или его можно указать через `--ffmpeg`, аудио добавляется.
+
+## Открытие в IntelliJ IDEA
+
+IDEA должна видеть корень Maven-проекта, иначе Java-файлы показываются оранжевыми
+«чашками» (не source root), не компилируются и не запускаются.
+
+* Откройте **папку `java-video-to-ascii`** (там, где `pom.xml`) — IDEA импортирует Maven
+  автоматически.
+* Если открыт весь рабочий каталог (папка уровнем выше), Maven-проект подхватывается через
+  корневой `pom.xml`-агрегатор. Если импорт не произошёл: правый клик по `pom.xml` →
+  **Add as Maven Project**, либо значок обновления в окне **Maven**.
+* Project SDK: любой JDK 17+ (подойдёт и JDK 21/23 — целевая версия задаётся `release 17`).
+* Запуск: класс `ru.example.asciivideo.Main`, Program arguments:
+  `input\video.mp4 output\video_ascii.mp4 --width 120`.
+
+Системный `mvn` в `PATH` не обязателен: IDEA использует собственный Maven.
 
 ## Сборка
 
 ```bash
 mvn clean package
+```
+
+Если `mvn` не установлен в `PATH`, используйте Maven из IDEA напрямую, например:
+
+```bat
+"D:\Program Files\JetBrains\IntelliJ IDEA 2025.2.1\plugins\maven\lib\maven3\bin\mvn.cmd" package
+```
+
+Или скрипт `run.cmd`, который сам находит JDK и Maven (PATH, `MAVEN_HOME`, встроенный в IDEA,
+`%USERPROFILE%\.jdks`), собирает проект при необходимости и запускает конвертацию:
+
+```bat
+run.cmd input\video.mp4 output\video_ascii.mp4 --width 120
 ```
 
 Получается исполняемый fat-jar `target/java-video-to-ascii.jar` со встроенными нативными
@@ -104,6 +133,7 @@ java -jar target/java-video-to-ascii.jar input.mp4 output_ascii.mp4 --ffmpeg "C:
 java-video-to-ascii/
 ├── pom.xml
 ├── README.md
+├── run.cmd                    # сборка и запуск без установленного Maven
 ├── .gitignore
 ├── .mvn/maven.config          # javacpp.platform для сборки
 ├── input/                     # исходные видео (не коммитятся)
