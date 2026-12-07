@@ -1,0 +1,33 @@
+# Build output
+target/
+*.class
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# Generated media and temporary files
+input/*
+!input/.gitkeep
+output/*
+!output/.gitkeep
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.png
+*.log
+
+# JavaCPP native cache
+.javacpp/
+javacpp-cache/
+
+# OS files
+Thumbs.db
+.DS_Store
