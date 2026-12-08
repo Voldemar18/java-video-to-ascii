@@ -27,11 +27,10 @@ public final class AsciiConverter implements AutoCloseable {
     private static final double MIN_CELL_PIXELS = 8.0;
     private static final double MAX_AUTO_SCALE = 3.0;
     /**
-     * Glyph brightness follows the source pixel: dark cells stay dim, bright cells reach full
-     * brightness. Without this the picture would look like uniform white text on black instead
-     * of a reproduction of the source.
+     * Glyphs are drawn bright so the symbols stay readable; how much of the cell they fill carries
+     * the brightness of the source. Only the glyphs are painted, the cell itself stays black.
      */
-    private static final float MIN_GLYPH_BRIGHTNESS = 0.30f;
+    private static final float MIN_GLYPH_BRIGHTNESS = 0.75f;
     /**
      * Every cell gets a dark tint of its own colour. H.264 stores colour at half resolution,
      * so the colour of one-pixel glyph strokes alone would be lost; the tinted cell keeps it.
@@ -54,6 +53,7 @@ public final class AsciiConverter implements AutoCloseable {
     private final int outputWidth;
     private final int outputHeight;
     private final boolean colorize;
+    private final boolean cellTint;
 
     private final BufferedImage grid;
     private final BufferedImage output;
@@ -71,6 +71,7 @@ public final class AsciiConverter implements AutoCloseable {
         }
         this.palette = config.getCharset().toCharArray();
         this.colorize = config.isColorize();
+        this.cellTint = config.isCellTint();
 
         // H.264 and YUV 4:2:0 need even dimensions; normal videos already are.
         double scale = config.getScale() > 0 ? config.getScale() : autoScale(sourceWidth, config.getWidth());
@@ -225,7 +226,7 @@ public final class AsciiConverter implements AutoCloseable {
             int rowStart = row * columns;
             for (int column = 0; column < columns; column++) {
                 int index = rowStart + column;
-                if (colorize) {
+                if (colorize && cellTint) {
                     outputGraphics.setColor(new Color(cellTints[index]));
                     outputGraphics.fillRect(offsetX + column * cellWidth, offsetY + row * cellHeight,
                             cellWidth, cellHeight);

@@ -31,6 +31,12 @@ public final class ConversionConfig {
     private double scale;
     private double contrast = 1.0;
     private boolean colorize = true;
+    /**
+     * Tints the whole character cell instead of only the glyph. Off by default: only the symbol
+     * itself is painted, the background stays black. Kept as an option because a tinted cell
+     * survives chroma subsampling better when a very thin font is used.
+     */
+    private boolean cellTint;
     /** Flips the character mapping: dense symbols in the shadows instead of in the highlights. */
     private boolean invert;
     private boolean keepAudio = true;
@@ -116,10 +122,17 @@ public final class ConversionConfig {
         this.colorize = colorize;
     }
 
+    public boolean isCellTint() {
+        return cellTint;
+    }
+
+    public void setCellTint(boolean cellTint) {
+        this.cellTint = cellTint;
+    }
+
     public boolean isInvert() {
         return invert;
     }
-
     public void setInvert(boolean invert) {
         this.invert = invert;
     }

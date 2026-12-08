@@ -23,6 +23,7 @@ public final class CommandLineParser {
             "      --fps <F>        FPS результата, 0 = как в исходнике (по умолчанию 0)",
             "      --contrast <C>   контраст, 1.0 = без изменений (по умолчанию 1.0)",
             "      --no-color       чёрно-белые символы вместо цветных",
+            "      --cell-tint      красить не только символ, но и всю ячейку под ним",
             "      --invert         инвертировать символы: плотные в тенях, а не в светлых местах",
             "      --no-audio       не добавлять аудиодорожку исходного видео",
             "      --ffmpeg <PATH>  путь к ffmpeg для добавления аудио",
@@ -59,6 +60,7 @@ public final class CommandLineParser {
                 case "--contrast" -> config.setContrast(parseDouble(arg, value(args, ++i, arg)));
                 case "--no-audio" -> config.setKeepAudio(false);
                 case "--no-color" -> config.setColorize(false);
+                case "--cell-tint" -> config.setCellTint(true);
                 case "--invert" -> config.setInvert(true);
                 case "--ffmpeg" -> config.setFfmpegPath(Paths.get(value(args, ++i, arg)));
                 default -> {

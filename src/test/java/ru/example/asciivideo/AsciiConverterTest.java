@@ -10,6 +10,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Unit tests for the ASCII core: no video, no native libraries. */
@@ -149,7 +150,9 @@ class AsciiConverterTest {
             double bright = meanLuma(ascii.convert(solid(320, 180, 0xFFFFFF)));
 
             assertTrue(dark < 12, "a black source must render almost black, got " + dark);
-            assertTrue(bright > 120, "a white source must render bright, got " + bright);
+            // Glyphs cover only part of each cell, so a white source renders as bright text
+            // on black rather than as a solid white frame.
+            assertTrue(bright > 60, "a white source must render bright, got " + bright);
             assertTrue(dark < mid && mid < bright,
                     "brightness must grow with the source: " + dark + " < " + mid + " < " + bright);
         }
@@ -238,6 +241,63 @@ class AsciiConverterTest {
                     assertEquals(green, blue, "monochrome mode must not tint glyphs");
                 }
             }
+        }
+    }
+
+    /** Only the glyph is painted: the cell background must stay pure black. */
+    @Test
+    void cellBackgroundStaysBlack() {
+        BufferedImage image = new BufferedImage(320, 180, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setColor(new Color(0x00C000));
+        graphics.fillRect(0, 0, 320, 180);
+        graphics.dispose();
+
+        try (AsciiConverter ascii = new AsciiConverter(config(40), 320, 180)) {
+            BufferedImage rendered = ascii.convert(image);
+            int black = 0;
+            int colored = 0;
+            for (int y = 0; y < rendered.getHeight(); y++) {
+                for (int x = 0; x < rendered.getWidth(); x++) {
+                    int rgb = rendered.getRGB(x, y) & 0xFFFFFF;
+                    if (rgb == 0) {
+                        black++;
+                    } else if (rgb != 0xFFFFFF) {
+                        int green = (rgb >> 8) & 0xFF;
+                        if (green > ((rgb >> 16) & 0xFF) + 40) {
+                            colored++;
+                        }
+                    }
+                }
+            }
+            assertTrue(black > 0, "the space between glyphs must stay black");
+            assertTrue(colored > 0, "the glyphs themselves must carry the source colour");
+        }
+    }
+
+    /** The cell tint option is off by default and can be switched back on. */
+    @Test
+    void cellTintIsOptional() {
+        BufferedImage image = new BufferedImage(320, 180, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setColor(new Color(0x00C000));
+        graphics.fillRect(0, 0, 320, 180);
+        graphics.dispose();
+
+        ConversionConfig config = config(40);
+        assertFalse(config.isCellTint(), "tinting the whole cell must be opt-in");
+        config.setCellTint(true);
+        try (AsciiConverter ascii = new AsciiConverter(config, 320, 180)) {
+            BufferedImage rendered = ascii.convert(image);
+            int black = 0;
+            for (int y = 0; y < rendered.getHeight(); y++) {
+                for (int x = 0; x < rendered.getWidth(); x++) {
+                    if ((rendered.getRGB(x, y) & 0xFFFFFF) == 0) {
+                        black++;
+                    }
+                }
+            }
+            assertTrue(black < 20, "a tinted cell must leave almost no black background, got " + black);
         }
     }
 
