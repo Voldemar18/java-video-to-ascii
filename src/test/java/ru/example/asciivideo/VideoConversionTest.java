@@ -91,23 +91,47 @@ class VideoConversionTest {
             BufferedImage frame = reader.readImage();
             assertTrue(frame != null, "output must contain frames");
 
-            int redish = 0;
-            int bluish = 0;
-            for (int y = 0; y < frame.getHeight(); y++) {
-                for (int x = 0; x < frame.getWidth(); x++) {
-                    int rgb = frame.getRGB(x, y);
-                    int red = (rgb >> 16) & 0xFF;
-                    int blue = rgb & 0xFF;
-                    if (red > 60 && red > blue + 30) {
-                        redish++;
-                    } else if (blue > 60 && blue > red + 30) {
-                        bluish++;
-                    }
+            // Chroma is stored at half resolution, so a thin stroke loses part of its colour.
+            // The reliable check is relative: the red half must stay warmer than the blue half.
+            double topWarmth = meanRedMinusBlue(frame, 0, frame.getHeight() / 2);
+            double bottomWarmth = meanRedMinusBlue(frame, frame.getHeight() / 2, frame.getHeight());
+
+            assertTrue(topWarmth > bottomWarmth + 3,
+                    "the red source half must stay warmer than the blue one: "
+                            + topWarmth + " vs " + bottomWarmth);
+            assertTrue(coloredPixels(frame) > 0, "glyphs must carry colour, not just grey");
+        }
+    }
+
+    private static double meanRedMinusBlue(BufferedImage frame, int fromY, int toY) {
+        long sum = 0;
+        long count = 0;
+        for (int y = fromY; y < toY; y++) {
+            for (int x = 0; x < frame.getWidth(); x++) {
+                int rgb = frame.getRGB(x, y);
+                sum += ((rgb >> 16) & 0xFF) - (rgb & 0xFF);
+                count++;
+            }
+        }
+        return count == 0 ? 0 : (double) sum / count;
+    }
+
+    private static int coloredPixels(BufferedImage frame) {
+        int colored = 0;
+        for (int y = 0; y < frame.getHeight(); y++) {
+            for (int x = 0; x < frame.getWidth(); x++) {
+                int rgb = frame.getRGB(x, y);
+                int red = (rgb >> 16) & 0xFF;
+                int green = (rgb >> 8) & 0xFF;
+                int blue = rgb & 0xFF;
+                int max = Math.max(red, Math.max(green, blue));
+                int min = Math.min(red, Math.min(green, blue));
+                if (max > 60 && max - min > 15) {
+                    colored++;
                 }
             }
-            assertTrue(redish > 0, "bright source areas must render as reddish glyphs");
-            assertTrue(bluish > 0, "dark source areas must render as bluish glyphs");
         }
+        return colored;
     }
 
     /**

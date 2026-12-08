@@ -39,6 +39,8 @@ public final class ConversionConfig {
     private boolean cellTint;
     /** Flips the character mapping: dense symbols in the shadows instead of in the highlights. */
     private boolean invert;
+    /** Multiplier for the glyph brightness; 1.0 is the built-in level, higher makes symbols lighter. */
+    private double brightness = 1.0;
     private boolean keepAudio = true;
     private Path ffmpegPath;
 
@@ -133,8 +135,17 @@ public final class ConversionConfig {
     public boolean isInvert() {
         return invert;
     }
+
     public void setInvert(boolean invert) {
         this.invert = invert;
+    }
+
+    public double getBrightness() {
+        return brightness;
+    }
+
+    public void setBrightness(double brightness) {
+        this.brightness = brightness;
     }
 
     public boolean isKeepAudio() {
@@ -202,6 +213,9 @@ public final class ConversionConfig {
         }
         if (contrast < 0.2 || contrast > 5.0) {
             throw new IllegalArgumentException("контраст должен быть в диапазоне 0.2..5.0, получено " + contrast);
+        }
+        if (brightness < 0.5 || brightness > 2.0) {
+            throw new IllegalArgumentException("яркость должна быть в диапазоне 0.5..2.0, получено " + brightness);
         }
         if (ffmpegPath != null && !Files.isRegularFile(ffmpegPath)) {
             throw new IllegalArgumentException("FFmpeg не найден по пути: " + ffmpegPath);

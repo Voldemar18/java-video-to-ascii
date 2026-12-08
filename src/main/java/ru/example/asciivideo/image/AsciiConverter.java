@@ -27,10 +27,20 @@ public final class AsciiConverter implements AutoCloseable {
     private static final double MIN_CELL_PIXELS = 8.0;
     private static final double MAX_AUTO_SCALE = 3.0;
     /**
-     * Glyphs are drawn bright so the symbols stay readable; how much of the cell they fill carries
-     * the brightness of the source. Only the glyphs are painted, the cell itself stays black.
+     * Glyphs are painted at full colour value: a stroke covers only a small part of its cell,
+     * so dim glyphs make the whole frame look muddy.
      */
-    private static final float MIN_GLYPH_BRIGHTNESS = 0.75f;
+    private static final float GLYPH_VALUE = 1.0f;
+    /** Saturated colours get their saturation lifted a little so they read as colour, not grey. */
+    private static final float SATURATION_BOOST = 1.25f;
+    /**
+     * Every glyph is mixed towards white by this fraction, which lightens the strokes without
+     * washing the hue out. Colours differ a lot in perceived brightness (pure blue is 0.11 of
+     * white, green 0.59), and a heavier mix would make the chroma disappear after the encoder's
+     * colour subsampling. The user brightness option scales this value.
+     */
+    private static final float GLYPH_WHITEN = 0.25f;
+    private static final float MAX_GLYPH_WHITEN = 0.85f;
     /**
      * Every cell gets a dark tint of its own colour. H.264 stores colour at half resolution,
      * so the colour of one-pixel glyph strokes alone would be lost; the tinted cell keeps it.
@@ -54,6 +64,7 @@ public final class AsciiConverter implements AutoCloseable {
     private final int outputHeight;
     private final boolean colorize;
     private final boolean cellTint;
+    private final float brightnessBoost;
 
     private final BufferedImage grid;
     private final BufferedImage output;
@@ -72,6 +83,7 @@ public final class AsciiConverter implements AutoCloseable {
         this.palette = config.getCharset().toCharArray();
         this.colorize = config.isColorize();
         this.cellTint = config.isCellTint();
+        this.brightnessBoost = (float) config.getBrightness();
 
         // H.264 and YUV 4:2:0 need even dimensions; normal videos already are.
         double scale = config.getScale() > 0 ? config.getScale() : autoScale(sourceWidth, config.getWidth());
@@ -194,12 +206,10 @@ public final class AsciiConverter implements AutoCloseable {
                 int red = (rgb >> 16) & 0xFF;
                 int green = (rgb >> 8) & 0xFF;
                 int blue = rgb & 0xFF;
-                // ...while the colour intensity uses the strongest channel, otherwise saturated
-                // colours (pure green, cyan, red) would come out much darker than the source.
-                float value = Math.max(red, Math.max(green, blue)) / 255.0f;
                 Color.RGBtoHSB(red, green, blue, hsb);
-                colors[i] = tinted(MIN_GLYPH_BRIGHTNESS + (1.0f - MIN_GLYPH_BRIGHTNESS) * value);
-                cellTints[i] = tinted(CELL_TINT_RANGE * value);
+                colors[i] = glyphColor();
+                // The cell tint keeps the source intensity, the glyph itself is always bright.
+                cellTints[i] = tinted(CELL_TINT_RANGE * (Math.max(red, Math.max(green, blue)) / 255.0f));
             } else {
                 colors[i] = Color.WHITE.getRGB();
                 cellTints[i] = Color.BLACK.getRGB();
@@ -210,10 +220,30 @@ public final class AsciiConverter implements AutoCloseable {
 
     /**
      * Builds a colour from the hue and saturation currently stored in {@link #hsb} and an explicit
-     * brightness, so characters stay readable while the picture keeps its colours.
+     * brightness, used for the optional cell tint.
      */
     private int tinted(float brightness) {
-        return Color.HSBtoRGB(hsb[0], hsb[1], brightness) | 0xFF000000;
+        float saturation = Math.min(1.0f, hsb[1] * SATURATION_BOOST);
+        return Color.HSBtoRGB(hsb[0], saturation, Math.max(0.0f, Math.min(1.0f, brightness))) | 0xFF000000;
+    }
+
+    /**
+     * Colour of the character stroke: full colour value, lifted saturation, then mixed towards
+     * white to lighten the stroke. The mix keeps the hue recognisable, and stays moderate because
+     * a heavier one would remove the chroma that the encoder's colour subsampling needs.
+     */
+    private int glyphColor() {
+        float saturation = Math.min(1.0f, hsb[1] * SATURATION_BOOST);
+        int vivid = Color.HSBtoRGB(hsb[0], saturation, GLYPH_VALUE);
+        int red = (vivid >> 16) & 0xFF;
+        int green = (vivid >> 8) & 0xFF;
+        int blue = vivid & 0xFF;
+
+        float whiten = Math.min(MAX_GLYPH_WHITEN, GLYPH_WHITEN * brightnessBoost);
+        red = Math.round(red + (255 - red) * whiten);
+        green = Math.round(green + (255 - green) * whiten);
+        blue = Math.round(blue + (255 - blue) * whiten);
+        return (red << 16) | (green << 8) | blue | 0xFF000000;
     }
 
     /** Draws the characters produced by {@link #toAscii(BufferedImage)} into the reusable output image. */

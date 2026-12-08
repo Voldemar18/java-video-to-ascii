@@ -219,6 +219,79 @@ class AsciiConverterTest {
         }
     }
 
+    /** Glyphs must be clearly visible: saturated colours are lightened so the strokes read well. */
+    @Test
+    void glyphsAreBrightEnoughToRead() {
+        int[] colours = {0x00FF00, 0xFF0000, 0x0000FF, 0xFFFFFF};
+        for (int colour : colours) {
+            BufferedImage image = new BufferedImage(200, 100, BufferedImage.TYPE_INT_RGB);
+            Graphics2D graphics = image.createGraphics();
+            graphics.setColor(new Color(colour));
+            graphics.fillRect(0, 0, 200, 100);
+            graphics.dispose();
+
+            try (AsciiConverter ascii = new AsciiConverter(config(40), 200, 100)) {
+                BufferedImage rendered = ascii.convert(image);
+                int brightest = brightestRgb(rendered);
+                int red = (brightest >> 16) & 0xFF;
+                int green = (brightest >> 8) & 0xFF;
+                int blue = brightest & 0xFF;
+                int strongest = Math.max(red, Math.max(green, blue));
+                assertTrue(strongest > 200,
+                        String.format("glyphs for colour #%06X must be light, strongest channel was %d",
+                                colour, strongest));
+                assertTrue(GrayscaleConverter.luminance(brightest) > 80,
+                        String.format("glyphs for colour #%06X must not be dark, luma was %d",
+                                colour, GrayscaleConverter.luminance(brightest)));
+            }
+        }
+    }
+
+    /** The brightness option must lighten the glyphs further. */
+    @Test
+    void brightnessOptionLightensGlyphs() {
+        BufferedImage image = new BufferedImage(200, 100, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setColor(new Color(0x00FF00));
+        graphics.fillRect(0, 0, 200, 100);
+        graphics.dispose();
+
+        double normal;
+        try (AsciiConverter ascii = new AsciiConverter(config(40), 200, 100)) {
+            normal = brightestLuma(ascii.convert(image));
+        }
+
+        ConversionConfig brighter = config(40);
+        brighter.setBrightness(1.8);
+        try (AsciiConverter ascii = new AsciiConverter(brighter, 200, 100)) {
+            double raised = brightestLuma(ascii.convert(image));
+            assertTrue(raised > normal,
+                    "brightness 1.8 must lighten glyphs: " + normal + " -> " + raised);
+        }
+    }
+
+    /** Luminance of the brightest rendered pixel, i.e. of a glyph stroke (BT.601, like the core). */
+    private static double brightestLuma(BufferedImage image) {
+        return GrayscaleConverter.luminance(brightestRgb(image));
+    }
+
+    /** Packed RGB of the brightest rendered pixel, i.e. of a glyph stroke. */
+    private static int brightestRgb(BufferedImage image) {
+        int brightest = 0;
+        int bestLuma = -1;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int rgb = image.getRGB(x, y) & 0xFFFFFF;
+                int luma = GrayscaleConverter.luminance(rgb);
+                if (luma > bestLuma) {
+                    bestLuma = luma;
+                    brightest = rgb;
+                }
+            }
+        }
+        return brightest;
+    }
+
     @Test
     void noColorProducesWhiteGlyphs() {
         ConversionConfig config = config(40);
