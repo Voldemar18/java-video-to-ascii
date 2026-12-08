@@ -23,9 +23,13 @@ public final class AsciiConverter implements AutoCloseable {
     private static final int REFERENCE_FONT_SIZE = 100;
     private static final int MIN_FONT_SIZE = 6;
     private static final int MAX_FONT_SIZE = 200;
-    /** Every glyph should get at least this many pixels of width, otherwise characters smear. */
-    private static final double MIN_CELL_PIXELS = 8.0;
-    private static final double MAX_AUTO_SCALE = 3.0;
+    /**
+     * Every glyph should get at least this many pixels of width. Below roughly a dozen pixels
+     * the character shapes stop being distinguishable and the frame turns into grey mush,
+     * which is what "the video gets eaten" looks like.
+     */
+    private static final double MIN_CELL_PIXELS = 12.0;
+    private static final double MAX_AUTO_SCALE = 4.0;
     /**
      * Glyphs are painted at full colour value: a stroke covers only a small part of its cell,
      * so dim glyphs make the whole frame look muddy.

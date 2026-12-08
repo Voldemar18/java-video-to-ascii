@@ -100,15 +100,37 @@ class AsciiConverterTest {
         }
     }
 
+    /**
+     * The frame keeps the source aspect ratio and is never smaller than the source: a dense grid
+     * needs enough pixels per glyph, so the frame is upscaled instead of squeezing the characters.
+     */
     @Test
-    void outputResolutionEqualsSourceResolution() {
+    void outputKeepsAspectAndIsNotSmallerThanSource() {
         try (AsciiConverter ascii = new AsciiConverter(config(100), 848, 464)) {
-            assertEquals(848, ascii.getOutputWidth(), "ASCII frame must keep the source width");
-            assertEquals(464, ascii.getOutputHeight(), "ASCII frame must keep the source height");
+            assertTrue(ascii.getOutputWidth() >= 848, "the frame must not shrink below the source width");
+            assertTrue(ascii.getOutputHeight() >= 464, "the frame must not shrink below the source height");
+
+            double sourceRatio = 848.0 / 464.0;
+            double outputRatio = (double) ascii.getOutputWidth() / ascii.getOutputHeight();
+            assertEquals(sourceRatio, outputRatio, 0.02, "the frame must keep the source aspect ratio");
+
             assertTrue(ascii.getColumns() * ascii.getCellWidth() <= ascii.getOutputWidth(),
                     "the glyph grid must fit into the frame");
             assertTrue(ascii.getRows() * ascii.getCellHeight() <= ascii.getOutputHeight(),
                     "the glyph grid must fit into the frame");
+            assertTrue(ascii.getCellWidth() >= 12,
+                    "a glyph must get enough pixels to stay legible, got " + ascii.getCellWidth());
+        }
+    }
+
+    /** An explicit scale of 1 keeps exactly the source resolution. */
+    @Test
+    void explicitScaleOneKeepsSourceResolution() {
+        ConversionConfig config = config(100);
+        config.setScale(1.0);
+        try (AsciiConverter ascii = new AsciiConverter(config, 848, 464)) {
+            assertEquals(848, ascii.getOutputWidth());
+            assertEquals(464, ascii.getOutputHeight());
         }
     }
 
@@ -170,11 +192,11 @@ class AsciiConverterTest {
     }
 
     @Test
-    void renderedFrameHasRequestedSizeAndContent() {
+    void renderedFrameMatchesConverterSizeAndHasContent() {
         try (AsciiConverter ascii = new AsciiConverter(config(80), 640, 360)) {
             BufferedImage rendered = ascii.convert(horizontalGradient(640, 360));
-            assertEquals(640, rendered.getWidth());
-            assertEquals(360, rendered.getHeight());
+            assertEquals(ascii.getOutputWidth(), rendered.getWidth());
+            assertEquals(ascii.getOutputHeight(), rendered.getHeight());
 
             int lit = 0;
             int dark = 0;

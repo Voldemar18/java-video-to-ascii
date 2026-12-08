@@ -51,8 +51,9 @@ class VideoConversionTest {
         try (VideoReader reader = new VideoReader(output)) {
             reader.open();
 
-            assertEquals(WIDTH, reader.getWidth(), "output must keep the source resolution");
-            assertEquals(HEIGHT, reader.getHeight(), "output must keep the source resolution");
+            assertEquals((double) WIDTH / HEIGHT, (double) reader.getWidth() / reader.getHeight(), 0.02,
+                    "output must keep the source aspect ratio");
+            assertTrue(reader.getWidth() >= WIDTH, "output must not be smaller than the source");
 
             long frames = 0;
             BufferedImage frame;

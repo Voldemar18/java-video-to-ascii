@@ -42,7 +42,7 @@ public final class ConversionConfig {
     /** Multiplier for the glyph brightness; 1.0 is the built-in level, higher makes symbols lighter. */
     private double brightness = 1.0;
     /** Glyph stroke thickness 1..4; thicker strokes keep their colour through chroma subsampling. */
-    private int stroke = 3;
+    private int stroke = 2;
     private boolean keepAudio = true;
     private Path ffmpegPath;
 
