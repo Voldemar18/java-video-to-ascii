@@ -23,6 +23,7 @@ public final class CommandLineParser {
             "      --fps <F>        FPS результата, 0 = как в исходнике (по умолчанию 0)",
             "      --contrast <C>   контраст, 1.0 = без изменений (по умолчанию 1.0)",
             "      --brightness <B> яркость символов, 1.0 = обычная, больше = светлее (по умолчанию 1.0)",
+            "      --stroke <N>     толщина штриха 1..4, толще = насыщеннее цвет (по умолчанию 3)",
             "      --no-color       чёрно-белые символы вместо цветных",
             "      --cell-tint      красить не только символ, но и всю ячейку под ним",
             "      --invert         инвертировать символы: плотные в тенях, а не в светлых местах",
@@ -60,6 +61,7 @@ public final class CommandLineParser {
                 case "--scale" -> config.setScale(parseDouble(arg, value(args, ++i, arg)));
                 case "--contrast" -> config.setContrast(parseDouble(arg, value(args, ++i, arg)));
                 case "--brightness" -> config.setBrightness(parseDouble(arg, value(args, ++i, arg)));
+                case "--stroke" -> config.setStroke(parseInt(arg, value(args, ++i, arg)));
                 case "--no-audio" -> config.setKeepAudio(false);
                 case "--no-color" -> config.setColorize(false);
                 case "--cell-tint" -> config.setCellTint(true);

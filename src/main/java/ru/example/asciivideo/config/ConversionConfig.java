@@ -41,6 +41,8 @@ public final class ConversionConfig {
     private boolean invert;
     /** Multiplier for the glyph brightness; 1.0 is the built-in level, higher makes symbols lighter. */
     private double brightness = 1.0;
+    /** Glyph stroke thickness 1..4; thicker strokes keep their colour through chroma subsampling. */
+    private int stroke = 3;
     private boolean keepAudio = true;
     private Path ffmpegPath;
 
@@ -148,6 +150,14 @@ public final class ConversionConfig {
         this.brightness = brightness;
     }
 
+    public int getStroke() {
+        return stroke;
+    }
+
+    public void setStroke(int stroke) {
+        this.stroke = stroke;
+    }
+
     public boolean isKeepAudio() {
         return keepAudio;
     }
@@ -216,6 +226,9 @@ public final class ConversionConfig {
         }
         if (brightness < 0.5 || brightness > 2.0) {
             throw new IllegalArgumentException("яркость должна быть в диапазоне 0.5..2.0, получено " + brightness);
+        }
+        if (stroke < 1 || stroke > 4) {
+            throw new IllegalArgumentException("толщина штриха должна быть в диапазоне 1..4, получено " + stroke);
         }
         if (ffmpegPath != null && !Files.isRegularFile(ffmpegPath)) {
             throw new IllegalArgumentException("FFmpeg не найден по пути: " + ffmpegPath);

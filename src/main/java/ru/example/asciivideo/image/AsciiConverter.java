@@ -31,16 +31,28 @@ public final class AsciiConverter implements AutoCloseable {
      * so dim glyphs make the whole frame look muddy.
      */
     private static final float GLYPH_VALUE = 1.0f;
-    /** Saturated colours get their saturation lifted a little so they read as colour, not grey. */
-    private static final float SATURATION_BOOST = 1.25f;
+    /** Saturated colours get their saturation lifted so they read as colour, not grey. */
+    private static final float SATURATION_BOOST = 1.45f;
     /**
      * Every glyph is mixed towards white by this fraction, which lightens the strokes without
      * washing the hue out. Colours differ a lot in perceived brightness (pure blue is 0.11 of
      * white, green 0.59), and a heavier mix would make the chroma disappear after the encoder's
      * colour subsampling. The user brightness option scales this value.
      */
-    private static final float GLYPH_WHITEN = 0.25f;
+    private static final float GLYPH_WHITEN = 0.10f;
     private static final float MAX_GLYPH_WHITEN = 0.85f;
+    /**
+     * Pixel offsets used to thicken a stroke. H.264 stores colour at half resolution, so the
+     * colour of a one pixel stroke is averaged with the black background and the symbol looks
+     * washed out; a thicker stroke keeps the chroma of a whole 2x2 block. Values are x,y pairs,
+     * the first pair (0,0) is always drawn.
+     */
+    private static final int[] STROKE_OFFSETS = {
+            0, 0,                       // weight 1: single pass
+            1, 0,                       // weight 2: + right
+            0, 1, 1, 1,                 // weight 3: + bottom, bottom-right
+            0, -1, 1, -1, -1, 0, -1, 1, // weight 4: full 3x3 block
+    };
     /**
      * Every cell gets a dark tint of its own colour. H.264 stores colour at half resolution,
      * so the colour of one-pixel glyph strokes alone would be lost; the tinted cell keeps it.
@@ -65,6 +77,8 @@ public final class AsciiConverter implements AutoCloseable {
     private final boolean colorize;
     private final boolean cellTint;
     private final float brightnessBoost;
+    /** Number of int entries used from {@link #STROKE_OFFSETS}; two entries form one x,y pair. */
+    private final int strokeOffsets;
 
     private final BufferedImage grid;
     private final BufferedImage output;
@@ -84,6 +98,7 @@ public final class AsciiConverter implements AutoCloseable {
         this.colorize = config.isColorize();
         this.cellTint = config.isCellTint();
         this.brightnessBoost = (float) config.getBrightness();
+        this.strokeOffsets = Math.min(4, Math.max(1, config.getStroke())) * 2;
 
         // H.264 and YUV 4:2:0 need even dimensions; normal videos already are.
         double scale = config.getScale() > 0 ? config.getScale() : autoScale(sourceWidth, config.getWidth());
@@ -266,7 +281,10 @@ public final class AsciiConverter implements AutoCloseable {
                     continue;
                 }
                 outputGraphics.setColor(new Color(colors[index]));
-                outputGraphics.drawChars(chars, index, 1, offsetX + column * cellWidth, y);
+                int x = offsetX + column * cellWidth;
+                for (int step = 0; step < strokeOffsets; step += 2) {
+                    outputGraphics.drawChars(chars, index, 1, x + STROKE_OFFSETS[step], y + STROKE_OFFSETS[step + 1]);
+                }
             }
         }
         return output;

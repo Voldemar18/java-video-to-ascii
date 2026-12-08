@@ -219,10 +219,13 @@ class AsciiConverterTest {
         }
     }
 
-    /** Glyphs must be clearly visible: saturated colours are lightened so the strokes read well. */
+    /**
+     * Saturated sources must produce saturated glyphs. Pure blue has a low luminance by nature,
+     * so the check is on saturation (how far the channels spread) rather than on brightness.
+     */
     @Test
-    void glyphsAreBrightEnoughToRead() {
-        int[] colours = {0x00FF00, 0xFF0000, 0x0000FF, 0xFFFFFF};
+    void glyphsKeepStrongSaturation() {
+        int[] colours = {0x00FF00, 0xFF0000, 0x0000FF, 0xFFFF00, 0x00FFFF};
         for (int colour : colours) {
             BufferedImage image = new BufferedImage(200, 100, BufferedImage.TYPE_INT_RGB);
             Graphics2D graphics = image.createGraphics();
@@ -232,17 +235,19 @@ class AsciiConverterTest {
 
             try (AsciiConverter ascii = new AsciiConverter(config(40), 200, 100)) {
                 BufferedImage rendered = ascii.convert(image);
-                int brightest = brightestRgb(rendered);
-                int red = (brightest >> 16) & 0xFF;
-                int green = (brightest >> 8) & 0xFF;
-                int blue = brightest & 0xFF;
-                int strongest = Math.max(red, Math.max(green, blue));
-                assertTrue(strongest > 200,
-                        String.format("glyphs for colour #%06X must be light, strongest channel was %d",
-                                colour, strongest));
-                assertTrue(GrayscaleConverter.luminance(brightest) > 80,
-                        String.format("glyphs for colour #%06X must not be dark, luma was %d",
-                                colour, GrayscaleConverter.luminance(brightest)));
+                int best = 0;
+                for (int y = 0; y < rendered.getHeight(); y++) {
+                    for (int x = 0; x < rendered.getWidth(); x++) {
+                        int rgb = rendered.getRGB(x, y) & 0xFFFFFF;
+                        int max = Math.max((rgb >> 16) & 0xFF, Math.max((rgb >> 8) & 0xFF, rgb & 0xFF));
+                        int min = Math.min((rgb >> 16) & 0xFF, Math.min((rgb >> 8) & 0xFF, rgb & 0xFF));
+                        if (max > 0) {
+                            best = Math.max(best, (max - min) * 100 / max);
+                        }
+                    }
+                }
+                assertTrue(best >= 85,
+                        String.format("glyphs for #%06X must stay saturated, saturation was %d%%", colour, best));
             }
         }
     }

@@ -158,6 +158,62 @@ class VideoConversionTest {
         assertTrue(bright > total / 200, "ASCII frame must contain rendered characters, bright ratio=" + (double) bright / total);
     }
 
+    /**
+     * Chroma is subsampled by the encoder, so a thin coloured stroke fades into the black
+     * background. A thicker stroke must light up noticeably more of the frame in colour.
+     */
+    @Test
+    void thickStrokeMakesColourMoreVisible() throws Exception {
+        Path input = tempDir.resolve("green.mp4");
+        createSolidVideo(input, new Color(0x00FF00));
+
+        long thin = coloredPixelsAfterEncoding(input, tempDir.resolve("thin.mp4"), 1);
+        long thick = coloredPixelsAfterEncoding(input, tempDir.resolve("thick.mp4"), 4);
+
+        assertTrue(thick > thin * 1.5,
+                "a thick stroke must colour clearly more pixels: " + thin + " -> " + thick);
+    }
+
+    private long coloredPixelsAfterEncoding(Path input, Path output, int stroke) throws Exception {
+        ConversionConfig config = new ConversionConfig();
+        config.setInput(input);
+        config.setOutput(output);
+        config.setWidth(40);
+        config.setStroke(stroke);
+        config.setKeepAudio(false);
+        VideoProcessor.convert(config);
+
+        try (VideoReader reader = new VideoReader(output)) {
+            reader.open();
+            BufferedImage frame = reader.readImage();
+            long colored = 0;
+            for (int y = 0; y < frame.getHeight(); y++) {
+                for (int x = 0; x < frame.getWidth(); x++) {
+                    int rgb = frame.getRGB(x, y) & 0xFFFFFF;
+                    int max = Math.max((rgb >> 16) & 0xFF, Math.max((rgb >> 8) & 0xFF, rgb & 0xFF));
+                    int min = Math.min((rgb >> 16) & 0xFF, Math.min((rgb >> 8) & 0xFF, rgb & 0xFF));
+                    if (max > 60 && (max - min) * 100 / max >= 50) {
+                        colored++;
+                    }
+                }
+            }
+            return colored;
+        }
+    }
+
+    private static void createSolidVideo(Path target, Color colour) throws Exception {
+        try (VideoWriter writer = new VideoWriter(target.toFile(), "mp4", WIDTH, HEIGHT, FPS)) {
+            BufferedImage image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
+            Graphics2D graphics = image.createGraphics();
+            graphics.setColor(colour);
+            graphics.fillRect(0, 0, WIDTH, HEIGHT);
+            graphics.dispose();
+            for (int index = 0; index < FPS; index++) {
+                writer.write(image);
+            }
+        }
+    }
+
     private static void createTestVideo(Path target) throws Exception {
         try (VideoWriter writer = new VideoWriter(target.toFile(), "mp4", WIDTH, HEIGHT, FPS)) {
             for (int index = 0; index < SECONDS * FPS; index++) {
