@@ -54,6 +54,17 @@ mvn clean package
 run.cmd input\video.mp4 output\video_ascii.mp4 --width 120
 ```
 
+Если не поняли,то:
+```bat
+run.cmd input\ваше видео.mp4 output\название нового ASCII-видео.mp4 --Параметр
+```
+
+или
+
+```bat
+.\run.cmd input\ваше видео.mp4 output\название нового ASCII-видео.mp4 --Параметр
+```
+
 Получается исполняемый fat-jar `target/java-video-to-ascii.jar` со встроенными нативными
 библиотеками FFmpeg. Нативные библиотеки включаются для платформы сборки: она задаётся
 свойством `javacpp.platform` в `.mvn/maven.config` (`windows-x86_64`). Для другой платформы
